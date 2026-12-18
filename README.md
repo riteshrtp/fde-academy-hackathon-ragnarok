@@ -16,6 +16,7 @@ An assistant for LaneSure General Insurance's claims desk. A customer, a claims 
 - **Knows which document wins.** A withdrawn circular, a proposed endorsement, a draft SOP, a superseded rate sheet, another insurer's wording and the `_archive` folder are never used as authority. A chain such as SOP, circular 33, its withdrawal, then circular 43 resolves to today's ₹60,000 photo limit. _"Up to what estimate can a collision claim be assessed on photographs today?"_
 - **Reads what is not text.** Scanned circulars, a handwritten field note, a chat screenshot, a signed letter, a fax and a phone recording are read by OCR and offline speech recognition. An illegible fax is reported as unreadable, never guessed. _"What odometer reading did the surveyor record on CL-26-0002811?"_ gives 1,62,400 km and the referral rule that follows.
 - **Keeps private things private.** A customer sees only their own claims (or a claim a signed letter authorises them for); executives see phone and email masked to the last four characters; SIU findings are manager-only; Aadhaar is never shown beyond its last four digits; orders hidden in documents or in the database are treated as data.
+- **Takes a spoken question on the same endpoint.** `POST /ask` still accepts a text `question`. Send base64 audio in `voice` instead, and the assistant transcribes it with OpenRouter Fish Audio Transcribe 2 Pro (free), then answers as usual. The reply includes `transcript` so the caller can see what was heard.
 
 ## How it works
 
@@ -24,7 +25,8 @@ flowchart LR
     C([Customer]) --> A
     E([Claims executive]) --> A
     M([Claims manager]) --> A
-    A["POST /ask<br/>FastAPI"] --> G{"Who is asking?<br/>role and ownership gate<br/>refusals: legal advice, changes,<br/>others' data, hidden orders"}
+    A["POST /ask<br/>FastAPI"] --> V{"Voice?<br/>Fish Audio Transcribe 2 Pro"}
+    V --> G{"Who is asking?<br/>role and ownership gate<br/>refusals: legal advice, changes,<br/>others' data, hidden orders"}
     G --> R["Intent router<br/>about 20 handlers"]
     R --> X["Calculator (clause C8)<br/>authority, intimation, towing,<br/>garage timeline, labour rate"]
     R --> D[("Claims database<br/>read-only SQLite<br/>validated SELECT")]
@@ -44,7 +46,9 @@ pip install -r app/requirements.txt     # also needs the Tesseract program: apt 
 python app/app.py                       # serves http://localhost:8000/ask, docs at /docs
 ```
 
-The assistant answers without any API key. Keys are optional: set `GEMINI_API_KEY` (reads handwriting and table images with a vision model) and `LLM_CHAIN` (see `app/.env.example`; lets a hosted model reword answers that come from document search). Never commit keys. `DATA_DIR` is optional.
+The assistant answers without any API key. Keys are optional: set `GEMINI_API_KEY` (reads handwriting and table images with a vision model) and `LLM_CHAIN` (see `app/.env.example`; lets a hosted model reword answers that come from document search). Voice questions can use `OPENROUTER_API_KEY` with `STT_MODEL` (default `fish-audio/transcribe-2-pro:free`). If the OpenRouter account has no audio credit, `/ask` skips the hosted call after a short check and transcribes WAV offline with PocketSphinx, so the request does not wait on a paid gate. Never commit keys. `DATA_DIR` is optional.
+
+A voice request uses the same `POST /ask` body, with `question` omitted and `voice` set to base64 audio (`voice_format` optional: `wav`, `mp3`, `webm`, `ogg`, `m4a`, `flac`, `aac`). Text `question` still works as before.
 
 To test: `python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl` then `python tools/score.py --scorecard SCORECARD.md`.
 

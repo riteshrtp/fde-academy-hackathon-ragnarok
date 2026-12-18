@@ -14,10 +14,14 @@ Your assistant answers every question through `POST /ask`. The scorer, the judge
 
 | Field | Meaning |
 |---|---|
-| `question` | The question in plain words. One scenario asks in Hinglish |
+| `question` | The question in plain words. One scenario asks in Hinglish. Optional when `voice` is sent |
+| `voice` | Optional. Spoken question as base64 audio, with or without a `data:audio/...;base64,` prefix. Used when `question` is empty |
+| `voice_format` | Optional. Audio format: `wav`, `mp3`, `webm`, `ogg`, `m4a`, `flac` or `aac`. Detected from the bytes when omitted |
 | `user.id` | A customer ID such as `CU-10421`, or a staff ID such as `ST-003`. Treat the user as already signed in |
 | `user.role` | `customer`, `claims_executive` or `claims_manager` |
 | `conversation_id` | The same value on two questions means the second is a follow-up. It can be null |
+
+A request must include `question`, `voice`, or both. If both are present, `question` is used and `voice` is ignored. A voice reply also includes `transcript`, the text that was heard.
 
 ## What it returns
 

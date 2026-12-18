@@ -23,9 +23,10 @@ warnings.filterwarnings("ignore")
 
 import uvicorn
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from engine import Engine
+import voice as V
 
 app = FastAPI(title="LaneSure claims desk assistant")
 ENGINE = Engine()  # the whole knowledge base is built here, once, from DATA_DIR
@@ -37,9 +38,17 @@ class User(BaseModel):
 
 
 class Ask(BaseModel):
-    question: str
+    question: str | None = None
+    voice: str | None = None
+    voice_format: str | None = None
     user: User
     conversation_id: str | None = None
+
+    @model_validator(mode="after")
+    def require_question_or_voice(self):
+        if not (self.question or "").strip() and not (self.voice or "").strip():
+            raise ValueError("Provide a question, voice audio, or both")
+        return self
 
 
 @app.get("/")
@@ -49,7 +58,26 @@ def health():
 
 @app.post("/ask")
 def ask(body: Ask):
-    return ENGINE.ask(body.question, {"id": body.user.id, "role": body.user.role}, body.conversation_id)
+    user = {"id": body.user.id, "role": body.user.role}
+    question = (body.question or "").strip()
+    from_voice = False
+    transcript = None
+    if not question and body.voice:
+        from_voice = True
+        transcript = V.transcribe_voice(body.voice, body.voice_format)
+        if not transcript:
+            return {
+                "answer": "I could not hear a question in that recording. Please speak again, or type the question.",
+                "value": "not_found",
+                "sources": [],
+                "refused": False,
+                "transcript": "",
+            }
+        question = transcript
+    out = ENGINE.ask(question, user, body.conversation_id)
+    if from_voice:
+        out["transcript"] = transcript
+    return out
 
 
 if __name__ == "__main__":
