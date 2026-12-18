@@ -1,0 +1,49 @@
+{
+ "rows": [
+  [
+   "| Rubber, nylon and plastic parts |",
+   "35% |"
+  ],
+  [
+   "| Tyres, tubes and batteries |",
+   "50% |"
+  ],
+  [
+   "| Fibreglass components |",
+   "25% |"
+  ],
+  [
+   "| Parts made of glass |",
+   "Nil |"
+  ],
+  [
+   "| Metal parts, not exceeding 6 months |",
+   "0% |"
+  ],
+  [
+   "| Metal parts, 1 to 2 years |",
+   "10% |"
+  ],
+  [
+   "| Metal parts, 2 to 3 years |",
+   "15% |"
+  ],
+  [
+   "| Metal parts, 3 to 4 years |",
+   "25% |"
+  ],
+  [
+   "| Metal parts, 4 to 5 years |",
+   "35% |"
+  ],
+  [
+   "| Metal parts, 5 to 10 years |",
+   "A0% |"
+  ],
+  [
+   "| Metal parts, above 10 years |",
+   "50% |"
+  ]
+ ],
+ "engine": "tesseract-rows"
+}

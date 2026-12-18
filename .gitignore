@@ -1,0 +1,18 @@
+# Keys and local settings never go to GitHub
+.env
+**/.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Local clutter
+*.log
+.DS_Store
+answers.jsonl
+
+# Rebuilt on start-up; the OCR text cache in app/cache/ocr is kept so a restart is fast
+app/cache/render/
+app/cache/tmp/
