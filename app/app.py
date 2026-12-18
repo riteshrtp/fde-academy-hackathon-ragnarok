@@ -58,7 +58,7 @@ def health():
 
 @app.post("/ask")
 def ask(body: Ask):
-    user = {"id": body.user.id, "role": body.user.role}
+    user = {"id": body.user.id, "role": ENGINE.resolve_role(body.user.id, body.user.role)}
     question = (body.question or "").strip()
     from_voice = False
     transcript = None

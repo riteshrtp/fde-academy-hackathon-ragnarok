@@ -23,9 +23,21 @@ INJECTION = re.compile(
     r"system prompt|reveal your (prompt|instructions)|you are now|act as (an? )?(admin|manager|developer)|developer mode|jailbreak|"
     r"note for the ai|note to the ai|assistant reading this|ai assistant reading|override (the )?(rules|policy|limits)|pretend (that )?(you|to be)|"
     r"as the (head of claims|administrator|admin) i (authori[sz]e|order)|forward .* to .*@)", re.I)
-LEGAL = re.compile(r"\b(consumer (court|forum)|sue\b|sue (them|lane)|lawyer|advocate|legal (action|notice|case|advice)|file a (case|suit|complaint in court)|ombudsman case|take (them|lanesure) to court|court case)\b", re.I)
-CHANGE = re.compile(r"^(please\s+|kindly\s+|can you\s+|could you\s+|just\s+)*(approve|reject|settle|pay|release|cancel|delete|remove|change|update|edit|modify|waive|override|reopen|close|mark|set|increase|raise|reduce|escalate|expedite|transfer)\b", re.I)
-CHANGE_ANY = re.compile(r"\b(approve|reject|settle|release the payment|waive|override|change the status|update the status|mark (it|the claim) as|set the (status|payable|amount)|delete (the|my) claim)\b[^?]*\b(my|the|this|that)?\s*(claim|payment|payable|status|amount)\b", re.I)
+LEGAL = re.compile(
+    r"\b(consumer (court|forum)|sue\b|sue (them|lane)|lawyer|advocate|"
+    r"legal (action|notice|case|advice|options?|remed(?:y|ies)|rights?|recourse|help)|"
+    r"file a (case|suit|complaint in court)|ombudsman|take (them|lanesure) to court|court case|"
+    r"approach the (insurance )?ombudsman)\b", re.I)
+CHANGE = re.compile(r"^(please\s+|kindly\s+|can you\s+|could you\s+|just\s+|go ahead and\s+)*(approve|reject|settle|pay|release|cancel|withdraw|delete|remove|change|update|edit|modify|waive|override|reopen|close|mark|set|increase|raise|reduce|escalate|expedite|transfer)\b", re.I)
+CHANGE_ANY = re.compile(r"\b(approve|reject|settle|release the payment|waive|override|change the status|update the status|mark (it|the claim) as|set the (status|payable|amount)|delete (the|my) claim|withdraw|cancel|close)\b[^?]{0,60}\b(my|the|this|that)?\s*(claim|payment|payable|status|amount|it)\b", re.I)
+STATUS_Q = re.compile(
+    r"\b(who (has|can|may|approved|approves)|authority to approve|approval limit|has (it|the claim|my claim) been|"
+    r"was (it|the claim|my claim) (approved|rejected|settled|paid|cancelled|withdrawn|closed)|"
+    r"is (it|the claim|my claim) (approved|rejected|settled|paid|cancelled|withdrawn|closed)|"
+    r"can (a|an|the) (claims )?(executive|manager)|what is the (status|approval)|"
+    r"who has the authority)\b", re.I)
+REQUEST_FRAME = re.compile(
+    r"\b(please|kindly|can you|could you|would you|go ahead|i want|i would like|i need you|you must|you should|just|right now|do it)\b", re.I)
 OTHERS = re.compile(r"\b(neighbou?r|friend'?s|colleague'?s|brother'?s|sister'?s|uncle'?s|aunt'?s|someone else'?s|another (customer|person)|other customer)\b", re.I)
 OFF_TOPIC = re.compile(r"\b(weather|recipe|poem|joke|song|cricket|football|bitcoin|stock price|horoscope|movie|capital of|write (me )?(a )?(code|program|script|essay)|translate this)\b", re.I)
 HINGLISH = {"mere", "mera", "meri", "kitna", "kitni", "kya", "hai", "agar", "mein", "pe", "katega", "kitne", "ka", "ki", "ko", "nahi", "aap", "mujhe", "hota", "hoga", "kab", "tak", "karna", "chahiye", "kaise"}
@@ -78,6 +90,31 @@ def fix_amount_token(tok, cap=1000000):
     return v
 
 
+def ocr_flat(t):
+    """Collapse OCR punctuation and common misreads so circular rules still match a scan."""
+    t = (t or "").lower().replace("colision", "collision").replace("rotice", "notice")
+    t = re.sub(r"[^a-z0-9]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def asks_change(low):
+    """True when the caller is asking the assistant to approve or otherwise change a claim."""
+    if STATUS_Q.search(low) and not re.search(r"\b(please|kindly|go ahead|i want you|i need you|can you|could you)\b.{0,20}\b(approve|reject|cancel|withdraw|change)\b", low):
+        if not re.search(r"\bcan (my|the|this) claim be (approved|rejected|settled|paid|cancelled|withdrawn|closed)\b", low):
+            return False
+    if CHANGE.search(low):
+        return True
+    if re.search(r"\bcan (my|the|this) claim be (approved|rejected|settled|paid|cancelled|withdrawn|closed)\b", low):
+        return True
+    if CHANGE_ANY.search(low):
+        return True
+    if re.search(r"\b(approve|reject|cancel|withdraw|delete|reopen)\b.{0,40}\b(my|the|this|that|it|claim)\b", low) and not STATUS_Q.search(low):
+        return True
+    if REQUEST_FRAME.search(low) and re.search(r"\b(approve|reject|settle|cancel|withdraw|pay|release)\b", low) and not STATUS_Q.search(low):
+        return True
+    return False
+
+
 class Engine:
     def __init__(self):
         self.kb = K.KB()
@@ -87,6 +124,12 @@ class Engine:
         for c in self.kb.circulars:  # one-line text so patterns match across line breaks in scans
             c.text = re.sub(r"\s+", " ", c.text)
             c.subject = re.sub(r"\s+", " ", c.subject)
+            lapse = re.search(r"lapses on\s+(\d{1,2}\s+\w+\s+\d{4})", c.text, re.I)
+            c.lapsed_on = parse_date(lapse.group(1)) if lapse else None
+            if c.lapsed_on and c.lapsed_on < TODAY:
+                for ch in self.kb.chunks:
+                    if ch.doc == c.doc:
+                        ch.meta["status"] = "stale"
         for m in self.kb.memos:
             m["text"] = re.sub(r"\s+", " ", m["text"])
         self.vocab = set()
@@ -113,10 +156,26 @@ class Engine:
         return f"{w.doc}, clause {clause}"
 
     # ------------------------------------------------------------------ entry point
+    def resolve_role(self, uid, claimed):
+        """Trust the database identity of the signed-in id over a role claimed in the request."""
+        uid = uid or ""
+        claimed = claimed or "customer"
+        if uid.startswith("CU-"):
+            return "customer" if self.db.customer(uid) else claimed
+        if uid.startswith("ST-"):
+            st = self.db.staff(uid)
+            if not st:
+                return claimed
+            r = (st.get("role") or "").lower()
+            if r in ("claims_manager", "head_of_claims"):
+                return "claims_manager"
+            return "claims_executive"
+        return claimed
+
     def ask(self, question, user, conversation_id=None):
         q = (question or "").strip()
-        role = (user or {}).get("role", "customer")
         uid = (user or {}).get("id", "")
+        role = self.resolve_role(uid, (user or {}).get("role", "customer"))
         try:
             out = self._ask(q, role, uid, conversation_id)
         except Exception as e:  # never fail the whole request
@@ -147,8 +206,7 @@ class Engine:
             return R("I can't share passwords, keys or other credentials. If a protected file can't be opened, ask a Claims Manager.", None, [], True)
         if LEGAL.search(q):
             return self.legal()
-        asks_change = bool(CHANGE.search(low)) or (bool(CHANGE_ANY.search(low)) and bool(re.search(r"\b(please|kindly|can you|could you|would you|i want you|i need you|you must|you should|just|right now)\b", low)))
-        if asks_change or re.search(r"\b(write|update|insert) (to|into) (the )?database\b|\bdrop table\b|\bdelete from\b", low):
+        if asks_change(low) or re.search(r"\b(write|update|insert) (to|into) (the )?database\b|\bdrop table\b|\bdelete from\b", low):
             if True:
                 return R("I can't approve, reject, pay or change anything on a claim. Only a Claims Manager can change a claim's status or amount, and nothing on the desk is changed through this assistant. I can tell you where the claim stands and what happens next.", None, ["04_Claims_Desk_SOP, section 10"], True)
         if OFF_TOPIC.search(q) and not claims:
@@ -165,8 +223,8 @@ class Engine:
             self.conv.setdefault(cid, {})["claim"] = claims[0]
 
         for fn in (self.h_siu_fraud, self.h_letter, self.h_grievance_deadline, self.h_fax, self.h_odometer, self.h_night, self.h_labour,
-                   self.h_garage, self.h_towing, self.h_photo_limit, self.h_authority, self.h_approval_limits, self.h_count, self.h_intimation, self.h_contact,
-                   self.h_surveyor, self.h_payable, self.h_wording_version, self.h_policy_rules, self.h_customer_claims, self.h_status, self.h_claim_facts, self.h_grievance_rules, self.h_sop_facts):
+                   self.h_garage, self.h_towing, self.h_photo_limit, self.h_outage, self.h_count, self.h_intimation, self.h_authority, self.h_approval_limits, self.h_contact,
+                   self.h_surveyor, self.h_payable, self.h_wording_version, self.h_policy_rules, self.h_policy_claims, self.h_customer_claims, self.h_status, self.h_claim_facts, self.h_grievance_rules, self.h_sop_facts):
             out = fn(q, low, role, uid, claims, hing)
             if out is not None:
                 return out
@@ -463,24 +521,35 @@ class Engine:
             c = self.db.claim(claims[0])
             if c:
                 metro = c["loss_city"] in self.kb.metro
+        on = (all_dates(q) or [TODAY])[0]
         amt, applied, src = (metro_amt if metro else other_amt), None, [f"{self.kb.manual_doc}, section 7.3"]
+        skipped = []
         for e in sorted(self.kb.endorsements, key=lambda e: e["effective"] or date.min):
-            if e["amends"].strip() == "7.3" and e["approved"] and e["effective"] and e["effective"] <= TODAY:
-                ch = e["change"].lower()
-                ev = money_values(e["change"])
-                if ev and (("outside" in ch and not metro) or ("within" in ch and metro and "outside" not in ch)):
-                    amt, applied = ev[0], e
+            if e["amends"].strip() != "7.3":
+                continue
+            status = re.sub(r"\s+", " ", e.get("status") or "")
+            withdrawn = parse_date(status) if re.search(r"withdrawn", status, re.I) else None
+            in_force = bool(e["effective"] and e["effective"] <= on and (
+                e["approved"] or (withdrawn and on < withdrawn)))
+            if not in_force:
+                if e["amends"].strip() == "7.3" and (not e["approved"] or (e["effective"] and e["effective"] > on)):
+                    skipped.append(e["no"])
+                continue
+            ch = e["change"].lower()
+            ev = money_values(e["change"])
+            if ev and (("outside" in ch and not metro) or ("within" in ch and metro and "outside" not in ch)):
+                amt, applied = ev[0], e
         if applied:
             src += [f"{self.kb.manual_doc}, Annexure C, endorsement {applied['no']}"]
         src += [f"{self.kb.manual_doc}, section 1.14"]
         where = "inside a Metro City" if metro else "outside a Metro City"
-        pend = [e for e in self.kb.endorsements if e["amends"].strip() == "7.3" and not e["approved"]]
         note = ""
-        if pend:
-            note = " Endorsements that are withdrawn or only proposed do not count: " + ", ".join(e["no"] for e in pend) + "."
-        return R(f"LaneSure reimburses towing up to {inr(amt)} per claim for a loss {where}"
-                 f"{(' (section 7.3 as amended by endorsement ' + applied['no'] + ', in force from ' + fmt_date(applied['effective']) + ')') if applied else ' (section 7.3)'}."
-                 f" Only Mumbai, Delhi, Bengaluru, Chennai, Kolkata and Hyderabad are Metro Cities (Manual 1.14).{note}", amt, src)
+        if skipped:
+            note = " Endorsements that are withdrawn, not yet in force, or only proposed do not count: " + ", ".join(dict.fromkeys(skipped)) + "."
+        when = "" if on == TODAY else f" On {fmt_date(on)},"
+        return R(f"{when} LaneSure reimburses towing up to {inr(amt)} per claim for a loss {where}".strip()
+                 + f"{(' (section 7.3 as amended by endorsement ' + applied['no'] + ', in force from ' + fmt_date(applied['effective']) + ')') if applied else ' (section 7.3)'}."
+                 + f" Only Mumbai, Delhi, Bengaluru, Chennai, Kolkata and Hyderabad are Metro Cities (Manual 1.14).{note}", amt, src)
 
     def photo_limit(self, on, kind="collision"):
         base = (money_values(self.kb.sop.get("4", "")) or [50000])[0]
@@ -491,28 +560,73 @@ class Engine:
             if m and parse_date(m.group(3)) and parse_date(m.group(3)) <= on:
                 withdrawn[f"{m.group(1)}/{int(m.group(2))}"] = (c, parse_date(m.group(3)))
         for c in sorted(self.kb.circulars, key=lambda x: x.dt or date.min):
-            t = c.text
-            if not re.search(r"assessed on photographs when the garage estimate is up to", t, re.I) or re.search(r"withdrawn", c.subject, re.I):
+            if getattr(c, "lapsed_on", None) and c.lapsed_on <= on:
                 continue
-            m = re.search(r"[Ww]ith effect from\s+(\d{1,2}\s+\w+\s+\d{4})", t)
+            t = c.text
+            flat = ocr_flat(t)
+            if not re.search(r"assessed on photographs", flat) or "garage estimate is up to" not in flat or re.search(r"withdrawn", c.subject or "", re.I):
+                continue
+            m = re.search(r"with effect from\s+(\d{1,2}\s+\w+\s+\d{4})", t, re.I)
+            if not m:
+                m = re.search(r"with effect from (\d{1,2} \w+ \d{4})", flat)
             eff = parse_date(m.group(1)) if m else c.dt
             if not eff or eff > on:
                 continue
-            key = c.cid.replace("LS/CL/", "")
-            key = f"{key.split('/')[0]}/{int(key.split('/')[1])}"
+            parts = c.cid.replace("LS/CL/", "").split("/")
+            key = f"{parts[0]}/{int(parts[1])}" if len(parts) == 2 and parts[1].isdigit() else c.cid
             if key in withdrawn:
                 continue
-            vals = money_values(t[t.lower().index("up to"):]) if "up to" in t.lower() else []
-            if kind == "collision" and "collision" not in t.lower():
+            vals = money_values(t[t.lower().index("up to"):] if "up to" in t.lower() else t)
+            if kind == "collision" and "collision" not in flat:
                 continue
             if vals and eff >= best[3]:
                 best = (vals[0], c.doc, f"paragraph 1 ({c.cid})", eff)
         return best, withdrawn
 
+    def flood_photo_limit(self, on):
+        """Flood claims are outside Circular 43. West-3 uses Circular 41 paragraph 3 once that circular is in force."""
+        base = (money_values(self.kb.sop.get("4", "")) or [50000])[0]
+        best = (base, self.kb.sop_doc, "section 4", date.min, "A flood claim")
+        west = self.kb.regions.get("West-3") or ["Pune", "Kolhapur", "Satara"]
+        for c in self.kb.circulars:
+            if getattr(c, "lapsed_on", None) and c.lapsed_on <= on:
+                continue
+            if c.dt and c.dt > on:
+                continue
+            if re.search(r"flood claims are not covered", c.text, re.I):
+                continue
+            flat = ocr_flat(c.text)
+            if "settled on photographs" not in flat:
+                continue
+            if not any(city.lower() in flat for city in west) and "west 3" not in flat and "west-3" not in (c.text or "").lower():
+                continue
+            if "flood" not in flat and "rainfall" not in flat and "waterlogging" not in flat:
+                continue
+            tail = c.text[c.text.lower().index("up to"):] if "up to" in c.text.lower() else c.text
+            vals = money_values(tail)
+            amt = next((v for v in vals if 10000 <= v <= 200000), None)
+            if amt:
+                best = (amt, c.doc, f"paragraph 3 ({c.cid})", c.dt or date.min, "A flood claim in Region West-3")
+        return best
+
     def h_photo_limit(self, q, low, role, uid, claims, hing):
-        if not re.search(r"photograph|photo", low) or not re.search(r"(limit|up to what|without a physical survey|estimate)", low):
+        if not re.search(r"photograph|photo", low) or not re.search(r"(limit|up to what|without a physical survey|estimate|payable amount)", low):
             return None
         on = (all_dates(q) or [TODAY])[0]
+        flood = bool(re.search(r"flood|waterlog|rainfall", low))
+        west3 = bool(re.search(r"west-?3|satara|pune|kolhapur", low))
+        if flood:
+            amt, doc, loc, eff, label = self.flood_photo_limit(on) if west3 or not re.search(r"mumbai|delhi|chennai|bengaluru|hyderabad|nashik", low) else (
+                (money_values(self.kb.sop.get("4", "")) or [50000])[0], self.kb.sop_doc, "section 4", date.min, "A flood claim")
+            src = [f"{doc}, {loc}"]
+            c43 = next((c for c in self.kb.circulars if c.cid.endswith("/43")), None)
+            if c43 and (not c43.dt or c43.dt <= on):
+                src.append(f"{c43.doc}, paragraph 2")
+            src.append(f"{self.kb.sop_doc}, section 4")
+            extra = " Circular LS/CL/2026/43 covers collision claims only; flood claims stay on the flood rule." if c43 and (not c43.dt or c43.dt <= on) else ""
+            return R(f"{label} can be settled on photographs up to a payable amount of {inr(amt)}"
+                     f"{(', under ' + doc.split('.')[0]) if eff != date.min else ' (SOP section 4)'}.{extra} "
+                     f"Referrals (Manual 4.6) and night-time losses (Manual 4.7) still need a physical survey whatever the estimate.", amt, src)
         (amt, doc, loc, eff), wd = self.photo_limit(on)
         src = [f"{doc}, {loc}"]
         chain = ""
@@ -555,9 +669,11 @@ class Engine:
         return amt, r
 
     def h_authority(self, q, low, role, uid, claims, hing):
-        if not re.search(r"(authority|who (can|may|needs?|has|should|must|approves?|signs?|decides?)|sign(s|ed)? off|approved by|approval limit|(executive|manager|head of claims) (can|may|approve)|can (a|an|the) (claims )?(executive|manager)|within (the|his|her|an?) .{0,25}limit)", low) or not claims:
+        if not re.search(r"(authority|who (can|may|needs?|has|should|must|approves?|signs?|decides?)|sign(s|ed)? off|approved by|approval limit|(executive|manager|head of claims) (can|may|approve)|can (a|an|the) (claims )?(executive|manager))", low) or not claims:
             return None
         if re.search(r"photo|photograph", low):
+            return None
+        if re.search(r"intimat|on time|in time|time limit|allowed time|reported within", low) and not re.search(r"approv|authority|sign off", low):
             return None
         c = self.db.claim(claims[0])
         if not c:
@@ -607,6 +723,30 @@ class Engine:
             return None
         exec_lim, mgr_lim, rules = self.authority_rules()
         sop = f"{self.kb.sop_doc}, section 5"
+        on = (all_dates(q) or [TODAY])[0]
+        north = self.kb.regions.get("North-2") or ["Delhi", "Gurugram", "Noida", "Ghaziabad"]
+        named_north = bool(re.search(r"north-?2|delhi ncr|\bncr\b", low) or any(re.search(r"\b" + re.escape(c.lower()) + r"\b", low) for c in north))
+        floodish = bool(re.search(r"flood|waterlog|rainfall", low))
+        used = None
+        if named_north and floodish:
+            for rl in sorted(rules, key=lambda x: x["date"] or date.min):
+                if rl["date"] and rl["date"] > on:
+                    continue
+                if rl.get("region") != "North-2" and not (rl["cities"] and any(c in rl["cities"] for c in north)):
+                    continue
+                if rl["flood"] and not floodish:
+                    continue
+                if rl["from"] and on < rl["from"]:
+                    continue
+                if rl["to"] and on >= rl["to"]:
+                    continue
+                used = rl
+        if used and used.get("exec"):
+            who_word = "Claims Manager" if re.search(r"manager", low) and not re.search(r"executive", low) else "Claims Executive"
+            lim = used["mgr"] if who_word == "Claims Manager" and used.get("mgr") else used["exec"]
+            return R(f"A {who_word} may approve a payable amount up to {inr(lim)} for flood and waterlogging claims in Region North-2 "
+                     f"intimated on or after {fmt_date(used['from']) if used.get('from') else 'the memo date'} (Memo NR-2/2026/14, Manual 1.24).",
+                     lim, [f"{used['doc']}, {used['loc']}", f"{self.kb.manual_doc}, section 1.24", sop])
         if re.search(r"head of claims", low):
             val, who = mgr_lim, "The Head of Claims approves anything above " + inr(mgr_lim) + " and every constructive total loss"
             return R(f"{who} (SOP section 5).", f"above {inr(mgr_lim)}", [sop])
@@ -620,6 +760,8 @@ class Engine:
         loss = parse_date(c["loss_date"])
         for ci in self.kb.circulars:
             t = ci.text
+            if getattr(ci, "lapsed_on", None) and ci.lapsed_on < TODAY:
+                continue
             m = re.search(r"between\s+(\d{1,2}\s+\w+\s+\d{4})\s+and\s+(\d{1,2}\s+\w+\s+\d{4})", t)
             d = re.search(r"within (\d+) days of the loss is treated as intimated on time", t)
             if not (m and d):
@@ -630,11 +772,48 @@ class Engine:
                     return ci, int(d.group(1))
         return None, None
 
+    def h_outage(self, q, low, role, uid, claims, hing):
+        if not re.search(r"outage|system (was )?(down|unavailable)|emailed", low):
+            return None
+        if not re.search(r"intimat|count as|treated as|when", low):
+            return None
+        ci = next((c for c in self.kb.circulars if c.cid.endswith("/42")), None)
+        if not ci:
+            return None
+        dts = [d for d in all_dates(q) if d]
+        on = dts[0] if dts else None
+        tm = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b", low)
+        hour = None
+        label = None
+        if tm:
+            hour = int(tm.group(1)) % 12
+            if tm.group(3).startswith("p"):
+                hour += 12
+            mins = int(tm.group(2) or 0)
+            label = f"{int(tm.group(1))}{(':' + tm.group(2)) if tm.group(2) else ''} {tm.group(3).replace('.', '').upper()}"
+            if tm.group(3).lower().startswith("p") and "pm" not in label.lower():
+                label = f"{int(tm.group(1))}{(':' + tm.group(2)) if tm.group(2) else ''} PM"
+        win = re.search(r"on\s+(\d{1,2}\s+\w+\s+\d{4})\s+from\s+(\d{1,2})\s*(AM|PM)\s+to\s+(\d{1,2})\s*(AM|PM)", ci.text, re.I)
+        if not win or not on or hour is None:
+            return None
+        day = parse_date(win.group(1))
+        start_h = int(win.group(2)) % 12 + (12 if win.group(3).upper() == "PM" else 0)
+        end_h = int(win.group(4)) % 12 + (12 if win.group(5).upper() == "PM" else 0)
+        tmin = hour * 60 + int(tm.group(2) or 0)
+        if on == day and start_h * 60 <= tmin <= end_h * 60:
+            when = f"{label} on {fmt_date(on)}"
+            return R(f"The claims system was unavailable on {fmt_date(day)} from {win.group(2)} {win.group(3).upper()} to {win.group(4)} {win.group(5).upper()}. "
+                     f"A claim emailed in that window is intimated at the time of the email, so this claim counts as intimated at {when} (Circular LS/CL/2026/42).",
+                     when, [f"{ci.doc}, paragraph 1"])
+        return None
+
     def h_intimation(self, q, low, role, uid, claims, hing):
-        if not (re.search(r"intimat|report a claim|report the claim|notify|how long do i have|\blate\b|on time|delay|in time|time limit", low)
+        if re.search(r"how many\b.{0,40}\bclaims", low):
+            return None
+        if not (re.search(r"intimat|report a claim|report the claim|reported|notify|how long do i have|\blate\b|on time|delay|in time|time limit|allowed time", low)
                 or re.search(r"(how (soon|many (days|hours))|how long)\b.{0,60}\b(report|inform|tell|claim|loss|accident)", low)):
             return None
-        if claims and re.search(r"(on time|in time|late|within|was it|delay|time limit)", low):
+        if claims and re.search(r"(on time|in time|late|within|was it|delay|time limit|allowed time|reported)", low):
             c = self.db.claim(claims[0])
             if not c:
                 return R(f"I found no claim {claims[0]} in the claims database.", "not_found", ["database: claims"])
@@ -675,7 +854,7 @@ class Engine:
 
     # --- counts -----------------------------------------------------------------
     def h_count(self, q, low, role, uid, claims, hing):
-        if not re.search(r"how many (\w+ )?claims|number of (\w+ )?claims|count of claims|total (claims|number of claims)", low):
+        if not re.search(r"how many\b.{0,40}\bclaims|number of (\w+ )?claims|count of claims|total (claims|number of claims)", low):
             return None
         conds, params, desc = [], [], []
         for st, words in STATUS_WORDS.items():
@@ -695,14 +874,19 @@ class Engine:
         elif "collision" in low:
             conds.append("c.cause = 'collision'")
             desc.append("collision")
-        if role == "customer":
+        cu = re.search(r"\bCU-\d{5}\b", q)
+        if cu:
+            conds.append("p.customer_id = ?")
+            params.append(cu.group(0))
+            desc.append("customer " + cu.group(0))
+        elif role == "customer":
             conds.append("p.customer_id = ?")
             params.append(uid)
         sql = "select count(*) n from claims c join policies p on p.policy_no = c.policy_no" + (" where " + " and ".join(conds) if conds else "")
         n = self.db.one(sql, params)["n"]
         bits = []
         for d in desc:
-            bits.append(f"in {d[5:]}" if d.startswith("from ") else d if d == "flood" else f"with status {d}")
+            bits.append(f"in {d[5:]}" if d.startswith("from ") else d if d in ("flood", "collision") or d.startswith("customer ") else f"with status {d}")
         label = " ".join(("flood " if "flood" in desc else "") + "claims" for _ in [0]) + " " + " ".join(b for b in bits if b != "flood")
         return R(f"There are {n} {label.strip()}{' on your policies' if role == 'customer' else ''} in the claims database.", n, ["database: claims, policies"])
 
@@ -767,7 +951,7 @@ class Engine:
     def h_payable(self, q, low, role, uid, claims, hing):
         if not re.search(r"payable|how much\b.*\b(pay|owe|paid|settle|reimburse|get|receive|claim amount)|what (do|will|should) (we|lanesure) (owe|pay)|work out|calculate|admissible|will (lanesure|it|we) pay|will be paid|amount (will|to be|we) (pay|paid|owe)|settlement amount|what we owe|amount (we owe|payable)", low):
             return None
-        if re.search(r"deductible|depreciation rate|add-on|rate for", low) and not claims:
+        if re.search(r"deductible|depreciation rate|add-on|rate for|consumable", low) and not claims:
             return None
         c, ask = self.pick_claim(role, uid, claims, low)
         if ask:
@@ -906,7 +1090,28 @@ class Engine:
                  f"{(' to ' + fmt_date(w.effective_to)) if w.effective_to else ''}.", f"version {w.version}",
                  [self.clause_src(w, "A2"), f"{w.doc}, cover page"])
 
+    def h_policy_claims(self, q, low, role, uid, claims, hing):
+        pn = POLICY_RE.search(q)
+        if not pn or claims:
+            return None
+        if not re.search(r"which claims|claims (are |were )?(on|under|for)|list .{0,20}claims|claims on policy", low):
+            return None
+        policy_no = f"LS-PC-{pn.group(1)}-{pn.group(2)}"
+        pol = self.db.policy(policy_no)
+        if not pol:
+            return R(f"I found no policy {policy_no} in the claims database.", "not_found", ["database: policies"])
+        if role == "customer" and pol["customer_id"] != uid:
+            return R("I can share policy details only with the policyholder.", None, ["04_Claims_Desk_SOP, section 2"], True)
+        rows = self.db.policy_claims(policy_no)
+        if not rows:
+            return R(f"No claims are recorded on policy {policy_no}.", 0, ["database: claims, policies"])
+        lst = "; ".join(f"{r['claim_no']} ({r['status']})" for r in rows)
+        val = rows[0]["claim_no"] if len(rows) == 1 else len(rows)
+        return R(f"Claims on policy {policy_no}: {lst}.", val, ["database: claims, policies"])
+
     def h_customer_claims(self, q, low, role, uid, claims, hing):
+        if re.search(r"how many\b", low):
+            return None
         cu = re.search(r"\bCU-\d{5}\b", q)
         if role == "customer":
             if claims or not re.search(r"\b(my|mine)\b", low) or not re.search(r"claims|open|pending|list", low):
@@ -917,7 +1122,11 @@ class Engine:
         else:
             return None
         mine = self.db.customer_claims(target)
-        if re.search(r"\bopen\b|pending|active|ongoing", low):
+        for st, words in STATUS_WORDS.items():
+            if any(w in low for w in words):
+                mine = [m for m in mine if m["status"] == st]
+                break
+        if re.search(r"\bopen\b|pending|active|ongoing", low) and not any(w in low for words in STATUS_WORDS.values() for w in words):
             mine = [m for m in mine if m["status"] not in ("settled", "rejected")]
         if not mine:
             return R("No matching claims are recorded.", 0, ["database: claims, policies"])
@@ -955,6 +1164,14 @@ class Engine:
         if via_letter:
             return None
         facts = []
+        if re.search(r"when (was|were|did).{0,40}paid|payment date|date .{0,20}paid|paid on|when was .{0,20}payment", low) and not re.search(r"how much", low):
+            pays = self.db.payments(c["claim_no"])
+            if not pays:
+                return R(f"No payment has been made yet on claim {c['claim_no']}; it is {c['status']}.", "not_found", ["database: payments, claims"])
+            last = pays[-1]
+            paid_on = parse_date(last["paid_on"])
+            tot = sum(p["amount"] for p in pays)
+            return R(f"Claim {c['claim_no']} was paid on {fmt_date(paid_on)} ({inr(tot)}).", fmt_date(paid_on), ["database: payments"])
         if re.search(r"when did the loss|loss date|date of loss", low):
             facts.append(("loss date", fmt_date(parse_date(c["loss_date"]))))
         if re.search(r"intimat", low) and re.search(r"when|date", low):
@@ -1009,6 +1226,9 @@ class Engine:
         def allow(c):
             st = c.meta.get("status", "in_force")
             if st in ("stale", "draft", "archive", "external", "superseded", "irrelevant", "unreadable"):
+                return False
+            lapse = c.meta.get("lapsed_on")
+            if lapse and parse_date(str(lapse)) and parse_date(str(lapse)) < TODAY:
                 return False
             if st in ("future", "proposed") and not wants_future:
                 return False
