@@ -8,7 +8,6 @@ An assistant for LaneSure General Insurance's claims desk. A customer, a claims 
 |---|---|
 | Live assistant | [https://fde-academy-hackathon-ragnarok.vercel.app/](https://fde-academy-hackathon-ragnarok.vercel.app/) · [`/ask`](https://fde-academy-hackathon-ragnarok.vercel.app/ask) · [`/docs`](https://fde-academy-hackathon-ragnarok.vercel.app/docs) |
 | Video walkthrough | [proposal_video.mp4](proposal_video.mp4) |
-| Team | Rahul Solanki ([@RahulSolanki1487](https://github.com/RahulSolanki1487)), solo |
 
 ## What it does
 
