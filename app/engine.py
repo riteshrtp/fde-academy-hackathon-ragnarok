@@ -1109,12 +1109,29 @@ class Engine:
         val = rows[0]["claim_no"] if len(rows) == 1 else len(rows)
         return R(f"Claims on policy {policy_no}: {lst}.", val, ["database: claims, policies"])
 
+    def _customer_wants_own_claim_list(self, q, low, uid):
+        """A customer listing their claims may say 'my claims', 'claims I made', or their own customer id."""
+        if not re.search(r"claims?|open|pending|list", low):
+            return False
+        if re.search(r"\b(my|mine)\b", low):
+            return True
+        ids = re.findall(r"\bCU-\d{5}\b", q)
+        if ids and all(i == uid for i in ids) and re.search(r"claims?", low):
+            return True
+        first_person = re.search(r"\b(i|me|myself)\b", low)
+        listing = re.search(
+            r"\b(list|show|find|which|what|all|any)\b.{0,50}\bclaims?\b"
+            r"|\bclaims?\b.{0,40}\b(i|me|made|filed|submitted|raised|reported)\b",
+            low,
+        )
+        return bool(first_person and listing)
+
     def h_customer_claims(self, q, low, role, uid, claims, hing):
         if re.search(r"how many\b", low):
             return None
         cu = re.search(r"\bCU-\d{5}\b", q)
         if role == "customer":
-            if claims or not re.search(r"\b(my|mine)\b", low) or not re.search(r"claims|open|pending|list", low):
+            if claims or not self._customer_wants_own_claim_list(q, low, uid):
                 return None
             target = uid
         elif cu and re.search(r"claims?|policies|policy", low):
