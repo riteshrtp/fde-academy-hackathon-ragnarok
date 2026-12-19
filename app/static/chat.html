@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat · LaneSure Claims Desk</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div class="chat-shell">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <a class="back-home" href="/">← Home</a>
+        <p class="brand-kicker">LaneSure</p>
+        <p class="who" id="user-name">Signed in</p>
+        <p class="role" id="user-role"></p>
+      </div>
+      <div style="padding: 12px 12px 0;">
+        <button class="btn btn-block" id="new-chat" type="button">New chat</button>
+      </div>
+      <nav class="chat-list" id="chat-list" aria-label="Old chats"></nav>
+      <div class="sidebar-foot">
+        <form method="post" action="/logout">
+          <button class="btn btn-ghost btn-block" type="submit" style="color:#f7f1e4;border-color:rgba(255,255,255,0.2);">Log out</button>
+        </form>
+      </div>
+    </aside>
+    <section class="main">
+      <header class="main-head">
+        <h2 id="thread-title">New chat</h2>
+        <p>Ask about a policy, a claim, or what LaneSure will pay.</p>
+      </header>
+      <div class="thread" id="thread">
+        <p class="placeholder" id="placeholder">Start a new chat, or open an earlier one from the list.</p>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="question" rows="2" placeholder="How much will LaneSure pay on my claim?" required></textarea>
+        <button class="btn" id="send" type="submit">Send</button>
+      </form>
+    </section>
+  </div>
+  <script src="/static/chat.js"></script>
+</body>
+</html>

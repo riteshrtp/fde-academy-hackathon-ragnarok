@@ -46,6 +46,8 @@ pip install -r app/requirements.txt     # also needs the Tesseract program: apt 
 python app/app.py                       # serves http://localhost:8000/ask, docs at /docs
 ```
 
+Open `http://localhost:8000/` for the landing page, then sign in and go to `/chat`. Sign in with a migrated customer or staff email, or with a customer/staff ID such as `CU-10001` or `ST-031`. Any password is accepted. Sample accounts: `kunal.mehta0@example.com` (customer) and `lakshmi.fernandes@lanesure.example` (claims manager). After sign-in, `/chat` lists earlier conversations for that person. `POST /ask` stays open for the scorer and does not require a session. `GET /health` reports that the assistant is ready. Login data and chat history live in `app/auth.db`, separate from the read-only claims database.
+
 The assistant answers without any API key. Keys are optional: set `GEMINI_API_KEY` (reads handwriting and table images with a vision model) and `LLM_CHAIN` (see `app/.env.example`; lets a hosted model reword answers that come from document search). Voice questions can use `OPENROUTER_API_KEY` with `STT_MODEL` (default `fish-audio/transcribe-2-pro:free`). If the OpenRouter account has no audio credit, `/ask` skips the hosted call after a short check and transcribes WAV offline with PocketSphinx, so the request does not wait on a paid gate. Never commit keys. `DATA_DIR` is optional.
 
 A voice request uses the same `POST /ask` body, with `question` omitted and `voice` set to base64 audio (`voice_format` optional: `wav`, `mp3`, `webm`, `ogg`, `m4a`, `flac`, `aac`). Text `question` still works as before.

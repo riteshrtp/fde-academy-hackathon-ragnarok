@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LaneSure Claims Desk</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="home-body">
+  <header class="home-nav">
+    <a class="home-brand" href="/">LaneSure Claims Desk</a>
+    <nav class="home-nav-links" aria-label="Primary">
+      <a href="/login" id="nav-login">Sign in</a>
+      <a href="/chat" id="nav-chat">Chat</a>
+      <a href="/docs">API docs</a>
+    </nav>
+  </header>
+
+  <main class="home-main">
+    <section class="home-hero">
+      <p class="brand-kicker">LaneSure General Insurance</p>
+      <h1>Ask the claims desk in plain words.</h1>
+      <p class="lede">Customers, claims executives and claims managers can sign in, ask about a policy or claim, and reopen earlier chats. Answers stay within LaneSure’s documents and the claims database.</p>
+      <div class="home-actions">
+        <a class="btn" href="/login" id="hero-primary">Sign in to chat</a>
+        <a class="btn btn-ghost" href="/docs">Open API docs</a>
+      </div>
+      <p class="home-session" id="session-note">You are not signed in yet.</p>
+    </section>
+
+    <section class="home-grid" aria-label="Where to go">
+      <a class="home-card" href="/login">
+        <p class="brand-kicker">Start here</p>
+        <h2>Sign in</h2>
+        <p>Use a customer or staff email, or an ID such as <code>CU-10001</code>. Any password is accepted in this demo.</p>
+      </a>
+      <a class="home-card" href="/chat">
+        <p class="brand-kicker">Assistant</p>
+        <h2>Chat</h2>
+        <p>Ask about claim status, payable amounts, photo limits and policy rules. Earlier conversations stay in the sidebar.</p>
+      </a>
+      <a class="home-card" href="/docs">
+        <p class="brand-kicker">Developers</p>
+        <h2>API docs</h2>
+        <p>The scorer and other clients still use <code>POST /ask</code>. Open the interactive docs to try a request.</p>
+      </a>
+      <a class="home-card" href="/health">
+        <p class="brand-kicker">Status</p>
+        <h2>Health</h2>
+        <p>See whether the assistant has finished loading the claims data room.</p>
+      </a>
+    </section>
+
+    <section class="home-samples">
+      <h2>Sample accounts</h2>
+      <ul>
+        <li>Customer: <code>kunal.mehta0@example.com</code> or <code>CU-10001</code></li>
+        <li>Claims executive: <code>ST-003</code></li>
+        <li>Claims manager: <code>lakshmi.fernandes@lanesure.example</code> or <code>ST-031</code></li>
+      </ul>
+    </section>
+  </main>
+  <script src="/static/index.js"></script>
+</body>
+</html>

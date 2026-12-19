@@ -16,3 +16,7 @@ answers.jsonl
 # Rebuilt on start-up; the OCR text cache in app/cache/ocr is kept so a restart is fast
 app/cache/render/
 app/cache/tmp/
+
+# Login sessions and chat history, rebuilt from the claims database on start-up
+app/auth.db
+app/auth.db-journal

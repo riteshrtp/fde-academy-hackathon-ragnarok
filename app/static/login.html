@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · LaneSure Claims Desk</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="login-body">
+  <main class="login-card">
+    <a class="back-home" href="/">← Home</a>
+    <p class="brand-kicker">LaneSure General Insurance</p>
+    <h1>Claims desk</h1>
+    <p class="lede">Sign in to open the assistant. This demo accepts any password once your email or ID is recognised.</p>
+    <div id="error" class="error" role="alert"></div>
+    <form id="login-form" method="post" action="/login">
+      <label for="email">Email or customer / staff ID</label>
+      <input id="email" name="email" autocomplete="username" placeholder="kunal.mehta0@example.com" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Any password" required>
+      <button class="btn btn-block" type="submit">Sign in</button>
+    </form>
+    <p class="hint">
+      Try a customer: <code>kunal.mehta0@example.com</code> or <code>CU-10001</code><br>
+      Try a claims manager: <code>lakshmi.fernandes@lanesure.example</code> or <code>ST-031</code>
+    </p>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>
